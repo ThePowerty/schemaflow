@@ -1,0 +1,41 @@
+{
+  "$schema": "./node_modules/@angular/cli/lib/config/schema.json",
+  "version": 1,
+  "cli": {"analytics": false},
+  "projects": {
+    "schemaflow": {
+      "projectType": "application",
+      "root": "",
+      "sourceRoot": "src",
+      "architect": {
+        "build": {
+          "builder": "@angular/build:application",
+          "options": {
+            "browser": "src/main.ts",
+            "index": "src/index.html",
+            "tsConfig": "tsconfig.json",
+            "outputPath": "dist/schemaflow",
+            "styles": ["src/styles.css"],
+            "assets": [
+              {"glob": "**/*", "input": "public", "output": "/"},
+              {"glob": "**/*", "input": "node_modules/monaco-editor/min/vs", "output": "/monaco/vs"}
+            ]
+          },
+          "configurations": {
+            "production": {"outputHashing": "all", "budgets": [{"type": "initial", "maximumWarning": "700kb", "maximumError": "1mb"}]},
+            "development": {"optimization": false, "sourceMap": true, "extractLicenses": false}
+          },
+          "defaultConfiguration": "production"
+        },
+        "serve": {
+          "builder": "@angular/build:dev-server",
+          "configurations": {
+            "production": {"buildTarget": "schemaflow:build:production"},
+            "development": {"buildTarget": "schemaflow:build:development"}
+          },
+          "defaultConfiguration": "development"
+        }
+      }
+    }
+  }
+}

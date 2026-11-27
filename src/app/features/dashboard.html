@@ -1,0 +1,83 @@
+<div class="dashboard">
+  <header class="topbar">
+    <a routerLink="/projects" class="brand"><img src="brand.svg" alt="" width="34" height="34"><span>Schema<span class="brand-accent">Flow</span><small>BY NXDLABS</small></span></a>
+    <span class="top-separator"></span><span class="breadcrumb">{{ t('Espacio de trabajo', 'Workspace') }}</span>
+    <div class="spacer"></div>
+    <button class="icon-button" [attr.aria-label]="t('Cambiar tema', 'Change theme')" (click)="prefs.theme.set(prefs.theme() === 'dark' ? 'light' : 'dark')"><sf-icon [name]="prefs.theme() === 'dark' ? 'sun' : 'moon'" /></button>
+    <button class="button lang" (click)="prefs.language.set(prefs.language() === 'es' ? 'en' : 'es')" [attr.aria-label]="t('Cambiar idioma', 'Change language')">{{ prefs.language().toUpperCase() }}</button>
+  </header>
+  <main class="project-page">
+    <div class="project-heading">
+      <div><h1>{{ t('Proyectos', 'Projects') }}</h1><p>{{ t('Diseña y organiza tus esquemas de bases de datos.', 'Design and organize your database schemas.') }}</p></div>
+      <div class="inline-actions">
+        <input #importInput type="file" accept=".json,application/json" hidden (change)="importFile(importInput)">
+        <button class="button" [disabled]="busy() || !db.ready() || db.failed()" (click)="importInput.click()"><sf-icon name="upload" />{{ t('Importar JSON', 'Import JSON') }}</button>
+        <button class="button" [disabled]="!db.ready() || db.failed()" (click)="backup()"><sf-icon name="download" />{{ t('Respaldo', 'Backup') }}</button>
+        <button class="button primary" [disabled]="!db.ready() || db.failed()" (click)="open('create')"><sf-icon name="plus" />{{ t('Nuevo proyecto', 'New project') }}</button>
+      </div>
+    </div>
+    <div class="project-filters">
+      <label class="search-field"><sf-icon name="search" /><input [attr.aria-label]="t('Buscar proyectos', 'Search projects')" [placeholder]="t('Buscar proyectos…', 'Search projects…')" [value]="search()" (input)="search.set($any($event.target).value)"></label>
+      <select [attr.aria-label]="t('Filtrar por etiqueta', 'Filter by tag')" [value]="tag()" (change)="tag.set($any($event.target).value)">
+        <option value="">{{ t('Todas las etiquetas', 'All tags') }}</option>
+        @for (value of tags(); track value) { <option [value]="value">{{ value }}</option> }
+      </select>
+      <label class="check"><input type="checkbox" [checked]="showArchived()" (change)="showArchived.set($any($event.target).checked)">{{ t('Incluir archivados', 'Include archived') }}</label>
+    </div>
+    @if (message() && !modal()) { <p role="status" class="notice">{{ message() }}</p> }
+    @if (!db.ready()) { <div class="empty-state" role="status">{{ t('Cargando proyectos…', 'Loading projects…') }}</div> }
+    @else if (db.failed()) {
+      <div class="empty-state"><sf-icon name="triangle-alert" /><h2>{{ t('Almacenamiento no disponible', 'Storage unavailable') }}</h2><button class="button" (click)="db.load()">{{ t('Reintentar', 'Try again') }}</button></div>
+    } @else if (visible().length) {
+      <div class="project-list">
+        @for (project of visible(); track project.id) {
+          <article class="project-row">
+            <div class="project-glyph"><sf-icon name="database" /></div>
+            <div class="project-identity"><a [routerLink]="['/project', project.id]">{{ project.name }}</a>
+              <p>{{ project.description || t('Sin descripción', 'No description') }}</p>
+              @for (value of project.tags; track value) { <span class="chip">{{ value }}</span> }
+            </div>
+            <span class="chip">PostgreSQL {{ project.engineVersion }}</span>
+            <span class="project-meta">{{ project.model.tables.length }} {{ t('tablas', 'tables') }} · {{ date(project.updatedAt) }}</span>
+            @if (project.archived) { <span class="chip">{{ t('Archivado', 'Archived') }}</span> }
+            @if (db.failures().has(project.id)) { <button class="button error-button" (click)="db.flush(project.id)">{{ t('Reintentar guardado', 'Retry save') }}</button> }
+            <div class="inline-actions">
+              <button class="icon-button" [title]="t('Editar', 'Edit')" [attr.aria-label]="t('Editar', 'Edit') + ' ' + project.name" (click)="open('edit', project)"><sf-icon name="pencil" /></button>
+              <button class="icon-button" [title]="t('Duplicar', 'Duplicate')" [attr.aria-label]="t('Duplicar', 'Duplicate') + ' ' + project.name" (click)="clone(project)"><sf-icon name="copy" /></button>
+              <button class="icon-button" [title]="t('Exportar JSON', 'Export JSON')" [attr.aria-label]="t('Exportar', 'Export') + ' ' + project.name" (click)="exportProject(project)"><sf-icon name="download" /></button>
+              <button class="icon-button" [title]="project.archived ? t('Restaurar', 'Restore') : t('Archivar', 'Archive')" [attr.aria-label]="(project.archived ? t('Restaurar', 'Restore') : t('Archivar', 'Archive')) + ' ' + project.name" (click)="archive(project)"><sf-icon [name]="project.archived ? 'archive-restore' : 'archive'" /></button>
+              <button class="icon-button danger-icon" [title]="t('Eliminar', 'Delete')" [attr.aria-label]="t('Eliminar', 'Delete') + ' ' + project.name" (click)="open('delete', project)"><sf-icon name="trash-2" /></button>
+            </div>
+          </article>
+        }
+      </div>
+    } @else {
+      <div class="empty-state"><sf-icon name="folder-open" /><h2>{{ t('No hay proyectos para mostrar', 'No projects to show') }}</h2>
+        @if (search() || tag()) { <button class="button" (click)="search.set(''); tag.set('')">{{ t('Limpiar filtros', 'Clear filters') }}</button> }
+        @else { <button class="button" (click)="open('create')">{{ t('Crear un proyecto', 'Create a project') }}</button> }
+      </div>
+    }
+    <p class="privacy-note"><sf-icon name="hard-drive" />{{ t('Tus datos se guardan en este navegador. Exporta un respaldo antes de borrar los datos locales.', 'Your data is saved in this browser. Export a backup before clearing local data.') }}</p>
+  </main>
+</div>
+@if (modal(); as mode) {
+  <sf-dialog [title]="mode === 'delete' ? t('Eliminar proyecto', 'Delete project') : mode === 'edit' ? t('Editar proyecto', 'Edit project') : t('Nuevo proyecto', 'New project')" [closeLabel]="t('Cerrar', 'Close')" (closed)="modal.set(null)">
+    @if (mode === 'delete') {
+      <p class="dialog-copy">{{ t('Se eliminará permanentemente el proyecto', 'This will permanently delete the project') }} <strong>{{ chosen()?.name }}</strong>.</p>
+      @if (message()) { <p role="alert" class="error-text">{{ message() }}</p> }
+      <div class="dialog-actions"><button class="button" (click)="modal.set(null)">{{ t('Cancelar', 'Cancel') }}</button><button class="button danger" [disabled]="busy()" (click)="remove()">{{ t('Eliminar proyecto', 'Delete project') }}</button></div>
+    } @else {
+      <form class="dialog-form" [formGroup]="form" (ngSubmit)="submit()">
+        <label>{{ t('Nombre del proyecto', 'Project name') }}<input formControlName="name" maxlength="100" required autofocus></label>
+        <label>{{ t('Descripción', 'Description') }}<textarea formControlName="description" rows="2"></textarea></label>
+        <div class="form-grid"><label>{{ t('Autor', 'Author') }}<input formControlName="author"></label>
+          <label>{{ t('Versión de PostgreSQL', 'PostgreSQL version') }}<select formControlName="engineVersion"><option>18</option><option>17</option><option>16</option><option>15</option></select></label>
+        </div>
+        <label>{{ t('Etiquetas separadas por comas', 'Comma-separated tags') }}<input formControlName="tags"></label>
+        @if (mode === 'create') { <label class="check"><input type="checkbox" formControlName="sample">{{ t('Usar la plantilla E-commerce', 'Use the E-commerce template') }}</label> }
+        @if (message()) { <p role="alert" class="error-text">{{ message() }}</p> }
+        <div class="dialog-actions"><button type="button" class="button" (click)="modal.set(null)">{{ t('Cancelar', 'Cancel') }}</button><button class="button primary" type="submit">{{ mode === 'edit' ? t('Guardar cambios', 'Save changes') : t('Crear proyecto', 'Create project') }}</button></div>
+      </form>
+    }
+  </sf-dialog>
+}

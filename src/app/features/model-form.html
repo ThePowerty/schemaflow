@@ -1,0 +1,103 @@
+<sf-dialog [title]="title()" [closeLabel]="t('Cerrar', 'Close')" (closed)="closed.emit()">
+  @if (request(); as req) {
+    @if (confirming()) {
+      <p class="dialog-copy">{{ req.kind === 'column' ? t('Se eliminarán la columna y sus relaciones y restricciones UNIQUE asociadas.', 'The column and its associated relationships and UNIQUE constraints will be deleted.') : t('Se eliminará la clave foránea de esta relación.', 'The foreign key for this relationship will be deleted.') }}</p>
+      <div class="dialog-actions"><button class="button" (click)="confirming.set(false)">{{ t('Cancelar', 'Cancel') }}</button><button class="button danger" (click)="remove()">{{ t('Confirmar eliminación', 'Confirm deletion') }}</button></div>
+    } @else {
+      <form class="dialog-form" [formGroup]="form" (ngSubmit)="submit()">
+        @switch (req.kind) {
+          @case ('table') {
+            <div class="form-grid">
+              <label>{{ t('Nombre de tabla', 'Table name') }}<input formControlName="name" required maxlength="63" placeholder="customers" autofocus></label>
+              <label>{{ t('Esquema', 'Schema') }}<input formControlName="schema" required maxlength="63"></label>
+            </div>
+            <label>{{ t('Color', 'Color') }}<select formControlName="color">@for (color of colors; track color) { <option [value]="color">{{ colorLabel(color) }}</option> }</select></label>
+            <label>{{ t('Documentación', 'Documentation') }}<textarea formControlName="description" maxlength="2000" rows="3"></textarea></label>
+          }
+          @case ('column') {
+            <div class="form-grid">
+              <label>{{ t('Nombre de columna', 'Column name') }}<input formControlName="name" required maxlength="63" autofocus></label>
+              <label>{{ t('Tipo de dato', 'Data type') }}<select formControlName="type" (change)="setType($any($event.target).value)">@for (item of types; track item) { <option [value]="item">{{ item }}</option> }</select></label>
+            </div>
+            @if (['VARCHAR','CHAR','NUMERIC'].includes(type())) {
+              <div class="form-grid">
+                <label>{{ type() === 'NUMERIC' ? t('Precisión', 'Precision') : t('Longitud', 'Length') }}<input type="number" min="1" [max]="type() === 'NUMERIC' ? 1000 : 10485760" formControlName="length"></label>
+                @if (type() === 'NUMERIC') { <label>{{ t('Escala', 'Scale') }}<input type="number" min="0" max="1000" formControlName="scale"></label> }
+              </div>
+            }
+            <div class="form-grid">
+              <label>{{ t('Valor predeterminado SQL', 'SQL default value') }}<input formControlName="default" maxlength="500" placeholder="NULL"></label>
+              @if (req.column) { <label>{{ t('Posición', 'Position') }}<input type="number" min="1" [max]="req.table.columns.length" formControlName="index"></label> }
+            </div>
+            <div class="form-grid checks">
+              <label class="check"><input type="checkbox" formControlName="primary">{{ t('Clave primaria', 'Primary key') }}</label>
+              <label class="check"><input type="checkbox" formControlName="nullable">{{ t('Admite nulos', 'Nullable') }}</label>
+              <label class="check"><input type="checkbox" formControlName="unique">UNIQUE</label>
+              @if (['SMALLINT','INTEGER','BIGINT'].includes(type())) { <label class="check"><input type="checkbox" formControlName="identity">{{ t('Identidad', 'Identity') }}</label> }
+            </div>
+            <label>{{ t('Documentación', 'Documentation') }}<textarea formControlName="description" maxlength="2000" rows="2"></textarea></label>
+          }
+          @case ('position') {
+            <div class="form-grid">
+              <label>X<input type="number" min="0" max="20000" formControlName="x" required autofocus></label>
+              <label>Y<input type="number" min="0" max="20000" formControlName="y" required></label>
+            </div>
+          }
+          @case ('constraints') {
+            <div class="constraint-heading"><strong>CHECK</strong><button type="button" class="button" [disabled]="checkEntries().length >= 200" (click)="addCheck()"><sf-icon name="plus" />{{ t('Añadir CHECK', 'Add CHECK') }}</button></div>
+            @for (entry of checkEntries(); track entry.id; let index = $index) {
+              <div class="pair-row">
+                <label>{{ t('Nombre', 'Name') }}<input required maxlength="63" [value]="entry.name" (input)="changeCheck(index, 'name', $any($event.target).value)"></label>
+                <label>{{ t('Expresión SQL', 'SQL expression') }}<input required maxlength="500" [value]="entry.expression" placeholder="quantity > 0" (input)="changeCheck(index, 'expression', $any($event.target).value)"></label>
+                <button type="button" class="icon-button danger-icon" [attr.aria-label]="t('Quitar CHECK', 'Remove CHECK')" (click)="deleteCheck(index)"><sf-icon name="x" /></button>
+              </div>
+            }
+            <div class="constraint-heading"><strong>{{ t('UNIQUE compuesta', 'Composite UNIQUE') }}</strong><button type="button" class="button" [disabled]="!req.table.columns.length || uniqueEntries().length >= 200" (click)="addUnique()"><sf-icon name="plus" />{{ t('Añadir UNIQUE', 'Add UNIQUE') }}</button></div>
+            @for (key of uniqueEntries(); track $index; let index = $index) {
+              <div class="unique-row">
+                <fieldset><legend>{{ t('Columnas', 'Columns') }} {{ index + 1 }}</legend>
+                  @for (column of req.table.columns; track column.id) { <label class="check"><input type="checkbox" [checked]="key.includes(column.id)" (change)="changeUnique(index, column.id, $any($event.target).checked)">{{ column.name }}</label> }
+                </fieldset>
+                <button type="button" class="icon-button danger-icon" [attr.aria-label]="t('Quitar UNIQUE', 'Remove UNIQUE')" (click)="deleteUnique(index)"><sf-icon name="x" /></button>
+              </div>
+            }
+          }
+          @case ('relation') {
+            <div class="form-grid">
+              <label>{{ relationKind() === 'many-many' ? t('Nombre de la tabla intermedia', 'Junction table name') : t('Nombre de la relación', 'Relationship name') }}<input formControlName="name" required maxlength="63" autofocus></label>
+              <label>{{ t('Cardinalidad', 'Cardinality') }}<select formControlName="cardinality" (change)="setKind($any($event.target).value)"><option value="one-many">{{ t('Uno a muchos', 'One to many') }}</option><option value="one-one">{{ t('Uno a uno', 'One to one') }}</option>@if (!req.relation) { <option value="many-many">{{ t('Muchos a muchos', 'Many to many') }}</option> }</select></label>
+            </div>
+            <div class="form-grid">
+              <label>{{ t('Origen (FK)', 'Source (FK)') }}<select [value]="source()" (change)="setEnd('source', $any($event.target).value)">@for (table of project().model.tables; track table.id) { <option [value]="table.id" [disabled]="!table.columns.length">{{ table.schema }}.{{ table.name }}</option> }</select></label>
+              <label>{{ t('Destino (clave)', 'Target (key)') }}<select [value]="target()" (change)="setEnd('target', $any($event.target).value)">@for (table of project().model.tables; track table.id) { <option [value]="table.id" [disabled]="!table.columns.length">{{ table.schema }}.{{ table.name }}</option> }</select></label>
+            </div>
+            @if (relationKind() === 'many-many') {
+              <p class="dialog-copy junction-help">{{ t('SchemaFlow creará una tabla intermedia con dos claves foráneas y una clave primaria compuesta a partir de las claves primarias de ambas tablas.', 'SchemaFlow will create a junction table with two foreign keys and a composite primary key formed from the primary keys of both tables.') }}</p>
+            } @else {
+            @for (pair of pairs(); track $index; let index = $index) {
+              <div class="pair-row">
+                <label>{{ t('Columna de origen', 'Source column') }} {{ index + 1 }}<select [value]="pair.source" (change)="updatePair(index, 'source', $any($event.target).value)">@for (column of sourceColumns(); track column.id) { <option [value]="column.id">{{ column.name }}</option> }</select></label>
+                <label>{{ t('Columna de destino', 'Target column') }} {{ index + 1 }}<select [value]="pair.target" (change)="updatePair(index, 'target', $any($event.target).value)">@for (column of targetColumns(); track column.id) { <option [value]="column.id">{{ column.name }}</option> }</select></label>
+                <button type="button" class="icon-button" [disabled]="pairs().length === 1" [attr.aria-label]="t('Quitar par', 'Remove pair')" (click)="removePair(index)"><sf-icon name="x" /></button>
+              </div>
+            }
+            <button type="button" class="button form-add" [disabled]="pairs().length >= 32" (click)="addPair()"><sf-icon name="plus" />{{ t('Añadir par de columnas', 'Add column pair') }}</button>
+            }
+            <div class="form-grid">
+              <label>ON DELETE<select formControlName="onDelete">@for (action of actions; track action) { <option>{{ action }}</option> }</select></label>
+              <label>ON UPDATE<select formControlName="onUpdate">@for (action of actions; track action) { <option>{{ action }}</option> }</select></label>
+            </div>
+          }
+        }
+        @if (error()) { <p role="alert" class="error-text">{{ error() }}</p> }
+        <div class="dialog-actions">
+          @if ((req.kind === 'column' && req.column) || (req.kind === 'relation' && req.relation)) {
+            <button type="button" class="button error-button" (click)="confirming.set(true)"><sf-icon name="trash-2" />{{ t('Eliminar', 'Delete') }}</button><span class="spacer"></span>
+          }
+          <button type="button" class="button" (click)="closed.emit()">{{ t('Cancelar', 'Cancel') }}</button>
+          <button type="submit" class="button primary">{{ t('Guardar', 'Save') }}</button>
+        </div>
+      </form>
+    }
+  }
+</sf-dialog>

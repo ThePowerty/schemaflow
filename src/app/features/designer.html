@@ -1,0 +1,285 @@
+@if (project(); as p) {
+  <div class="studio" #shell>
+    <header class="topbar">
+      <a routerLink="/projects" class="brand" [attr.aria-label]="t('SchemaFlow, proyectos', 'SchemaFlow, projects')"><img src="brand.svg" alt="" width="34" height="34"><span>Schema<span class="brand-accent">Flow</span><small>BY NXDLABS</small></span></a>
+      <span class="top-separator"></span>
+      <nav class="breadcrumbs" [attr.aria-label]="t('Ruta del proyecto', 'Project breadcrumb')">
+        <a routerLink="/projects" [title]="t('Proyectos', 'Projects')"><sf-icon name="folder-open" /><span>{{ t('Proyectos', 'Projects') }}</span></a><sf-icon name="chevron-right" /><strong>{{ p.name }}</strong>
+      </nav>
+      <div class="spacer"></div>
+      <button class="save-state" [class.failed]="db.failures().has(p.id)" [class.pending]="db.pending().has(p.id)" (click)="db.flush(p.id)" [title]="t('Guardar ahora (Ctrl+S)', 'Save now (Ctrl+S)')"><span class="status-dot"></span><span class="save-text" role="status">{{ db.failures().has(p.id) ? t('Error de guardado', 'Save failed') : db.pending().has(p.id) ? t('Guardando…', 'Saving…') : t('Guardado', 'Saved') }}</span></button>
+      <button class="button engine-button" (click)="modal.set('settings')"><sf-icon name="database" /> PostgreSQL <sf-icon name="chevron-down" /></button>
+      <button class="button validate-button" (click)="tab('validation')"><sf-icon name="shield-check" />{{ t('Validar', 'Validate') }}</button>
+      <button class="button primary generate-button" (click)="generate()"><sf-icon name="code-xml" /> <span>{{ t('Generar SQL', 'Generate SQL') }}</span></button>
+    </header>
+
+    <div class="workspace" [class.left-hidden]="!left()" [class.right-hidden]="!right()" [style.--custom-left.px]="explorerWidth()" [style.--custom-right.px]="inspectorWidth()">
+      @if (panel()) { <button class="drawer-backdrop" [attr.aria-label]="t('Cerrar panel', 'Close panel')" (click)="panel.set(null)"></button> }
+      <aside class="explorer side-panel" [class.mobile-open]="panel() === 'explorer'" [attr.aria-label]="t('Explorador', 'Explorer')">
+        <div class="panel-heading"><div><sf-icon name="panels-top-left" /><h2>{{ t('Explorador', 'Explorer') }}</h2></div><button class="icon-button small" [title]="t('Plegar explorador', 'Collapse explorer')" [attr.aria-label]="t('Plegar explorador', 'Collapse explorer')" (click)="togglePanel('explorer')"><sf-icon name="panel-left-close" /></button></div>
+        <div class="explorer-search">
+          <label class="search-field"><sf-icon name="search" /><input #searchBox [attr.aria-label]="t('Buscar objetos', 'Search objects')" [placeholder]="t('Buscar objetos…', 'Search objects…')" [value]="search()" (input)="search.set($any($event.target).value)"><kbd>Ctrl K</kbd></label>
+        </div>
+        <div class="tree-scroll">
+          <div class="section-label">{{ t('Esquemas', 'Schemas') }}</div>
+          @for (schema of shownSchemas(); track schema.name) {
+            <button class="tree-line schema-line" [attr.aria-expanded]="!collapsed().includes(schema.name)" (click)="toggleSchema(schema.name)"><sf-icon [name]="collapsed().includes(schema.name) ? 'chevron-right' : 'chevron-down'" /><sf-icon name="database" /><span>{{ schema.name }}</span></button>
+            @if (!collapsed().includes(schema.name)) {
+              <div class="tree-branch">
+                <div class="tree-line tree-group"><sf-icon name="table-2" /><span>{{ t('Tablas', 'Tables') }}</span><span class="tree-count">{{ schema.tables.length }}</span></div>
+                @for (table of schema.tables; track table.id) {
+                  <button class="tree-line tree-table" [class.active]="marked().includes(table.id)" [style.--node]="'var(--' + table.color + ')'" [attr.aria-pressed]="marked().includes(table.id)" (click)="select(table.id, $event.shiftKey || $event.ctrlKey || $event.metaKey); ifMobileClose()"><span class="node-dot"></span><span class="mono">{{ table.name }}</span></button>
+                }
+              </div>
+            }
+          } @empty { <p class="tree-empty">{{ search() ? t('No hay coincidencias.', 'No matches.') : t('El esquema está vacío.', 'The schema is empty.') }}</p> }
+          <button class="tree-line relations-line" [attr.aria-expanded]="showRelations()" (click)="showRelations.set(!showRelations())"><sf-icon [name]="showRelations() ? 'chevron-down' : 'chevron-right'" /><sf-icon name="workflow" /><span>{{ t('Relaciones', 'Relationships') }}</span><span class="tree-count">{{ p.model.relationships.length }}</span></button>
+          @if (showRelations()) {
+            <div class="tree-branch relations-branch">
+              @for (link of p.model.relationships; track link.id) {
+                <button class="tree-line tree-table" [title]="link.name" (click)="editRelation(link)"><sf-icon name="link-2" /><span class="mono">{{ link.name }}</span></button>
+              } @empty { <p class="tree-empty">{{ t('Sin relaciones todavía.', 'No relationships yet.') }}</p> }
+            </div>
+          }
+        </div>
+        <div class="explorer-bottom">
+          <button class="tree-line" (click)="tab('validation'); ifMobileClose()"><sf-icon name="shield-check" /><span>{{ t('Validación', 'Validation') }}</span></button>
+          <button class="tree-line" (click)="modal.set('settings')"><sf-icon name="settings-2" /><span>{{ t('Configuración', 'Settings') }}</span></button>
+          <a class="tree-line" routerLink="/projects"><sf-icon name="folder-open" /><span>{{ t('Todos los proyectos', 'All projects') }}</span><sf-icon name="chevron-right" /></a>
+        </div>
+      </aside>
+
+      @if (left()) {
+        <div class="panel-divider left-divider" role="separator" tabindex="0" aria-orientation="vertical" [attr.aria-label]="t('Redimensionar explorador', 'Resize explorer')" aria-valuemin="160" aria-valuemax="420" [attr.aria-valuenow]="explorerWidth() ?? 230" (pointerdown)="startResize($event, 'explorer')" (pointermove)="moveResize($event)" (pointerup)="stopResize($event)" (pointercancel)="stopResize($event)" (keydown)="keyboardResize($event, 'explorer')"></div>
+      }
+      <main class="center-workspace" [class.tray-hidden]="!tray()" [style.--custom-tray.px]="trayHeight()">
+        <div class="canvas-toolbar">
+          <div class="toolbar-context">
+            <button class="icon-button small restore-explorer" (click)="togglePanel('explorer')" [attr.aria-label]="t('Mostrar explorador', 'Show explorer')" [title]="t('Mostrar explorador', 'Show explorer')"><sf-icon name="panel-left-open" /></button>
+            <span class="diagram-label"><sf-icon name="network" /><strong>{{ t('Diagrama ER', 'ER diagram') }}</strong></span>
+            <span class="model-chip">{{ t('Modelo físico', 'Physical model') }}</span>
+          </div>
+          <div class="spacer"></div>
+          <div class="toolbar-actions">
+            <button class="icon-button small undo-control" [disabled]="!history().before.length" [title]="t('Deshacer (Ctrl+Z)', 'Undo (Ctrl+Z)')" [attr.aria-label]="t('Deshacer', 'Undo')" (click)="historyStep('undo')"><sf-icon name="undo-2" /></button>
+            <button class="icon-button small undo-control" [disabled]="!history().after.length" [title]="t('Rehacer (Ctrl+Mayús+Z)', 'Redo (Ctrl+Shift+Z)')" [attr.aria-label]="t('Rehacer', 'Redo')" (click)="historyStep('redo')"><sf-icon name="redo-2" /></button>
+            <span class="top-separator"></span>
+            <button class="icon-button small relation-control" [disabled]="!p.model.tables.some(hasColumns) || p.model.relationships.length >= 2000" [title]="t('Nueva relación', 'New relationship')" [attr.aria-label]="t('Nueva relación', 'New relationship')" (click)="editRelation()"><sf-icon name="link-2" /></button>
+            <button class="icon-button small export-control" [title]="t('Exportar', 'Export')" [attr.aria-label]="t('Exportar', 'Export')" (click)="modal.set('export')"><sf-icon name="download" /></button>
+            <button class="button add-table" [disabled]="p.model.tables.length >= 500" (click)="newTable()"><sf-icon name="plus" /><span>{{ t('Nueva tabla', 'New table') }}</span></button>
+            <button class="icon-button small restore-inspector" (click)="togglePanel('inspector')" [attr.aria-label]="t('Mostrar propiedades', 'Show properties')" [title]="t('Mostrar propiedades', 'Show properties')"><sf-icon name="panel-right-open" /></button>
+          </div>
+        </div>
+
+        <div #viewport class="viewport" tabindex="0" [class.with-grid]="grid()" [class.panning]="panning() || space()" [attr.aria-label]="t('Lienzo del diagrama', 'Diagram canvas')" (pointerdown)="pointerStart($event)" (pointermove)="pointerMove($event)" (pointerup)="pointerEnd($event)" (pointerleave)="clearPointer($event)" (pointercancel)="pointerEnd($event, true)">
+          <div class="diagram-surface" [style.transform]="transform()">
+            <svg class="diagram-edges" aria-hidden="true" width="1" height="1">
+              @for (link of relationEdges(); track link.id) {
+                @if (link.value; as line) {
+                  <g [attr.stroke]="line.color" fill="none">
+                    <path class="connector-path" [attr.d]="line.path" />
+                    <path [attr.d]="line.source + ' ' + line.target" />
+                    @if (line.optional) { <circle [attr.cx]="line.end.x" [attr.cy]="line.end.y" r="3.2" style="fill:var(--canvas)"/> }
+                  </g>
+                }
+              }
+            </svg>
+            @for (table of p.model.tables; track table.id) {
+              <article class="diagram-node" [class.selected]="marked().includes(table.id)" [style.--node]="'var(--' + table.color + ')'" [style.width.px]="width" [style.height.px]="tableHeight(table)" [style.left.px]="point(table).x" [style.top.px]="point(table).y">
+                <button class="node-header" [title]="table.schema + '.' + table.name" [attr.aria-pressed]="marked().includes(table.id)" (pointerdown)="pointerStart($event, table)" (click)="activateNode($event, table.id)" (dblclick)="inspect(table.id); editTable()">
+                  <sf-icon name="table-2" /><strong>{{ table.name }}</strong><span>{{ table.schema }}</span>
+                </button>
+                @for (column of table.columns; track column.id) {
+                  <div class="node-row" (pointerdown)="pointerStart($event, table)">
+                    <span class="node-key" [class.pk]="column.primary" [class.fk]="isForeign(table, column) && !column.primary">{{ column.primary ? 'PK' : isForeign(table, column) ? 'FK' : column.unique ? 'UQ' : '' }}</span>
+                    <span class="node-name" [title]="column.name">{{ column.name }}</span><span class="node-type">{{ dataType(column) }}</span>
+                  </div>
+                } @empty { <div class="node-row quiet-row">{{ t('Sin columnas', 'No columns') }}</div> }
+              </article>
+            }
+          </div>
+          @if (p.model.tables.length === 0) {
+            <div class="canvas-empty"><sf-icon name="table-2" /><h1>{{ t('Tu diagrama empieza aquí', 'Your diagram starts here') }}</h1><p>{{ t('Crea una tabla para definir sus columnas y relaciones.', 'Create a table to define its columns and relationships.') }}</p><button class="button primary" (click)="newTable()"><sf-icon name="plus" />{{ t('Nueva tabla', 'New table') }}</button></div>
+          }
+          <div class="canvas-controls" role="group" [attr.aria-label]="t('Controles del lienzo', 'Canvas controls')">
+            <button class="icon-button small" [attr.aria-label]="t('Alejar', 'Zoom out')" [title]="t('Alejar', 'Zoom out')" [disabled]="scale() <= 0.12" (click)="zoom(scale() / 1.15)"><sf-icon name="minus" /></button>
+            <button class="zoom-readout" [title]="t('Restablecer al 100 %', 'Reset to 100%')" (click)="zoom(1)">{{ scaleLabel() }}</button>
+            <button class="icon-button small" [attr.aria-label]="t('Acercar', 'Zoom in')" [title]="t('Acercar', 'Zoom in')" [disabled]="scale() >= 2" (click)="zoom(scale() * 1.15)"><sf-icon name="plus" /></button>
+            <span class="top-separator"></span>
+            <button class="icon-button small" [attr.aria-label]="t('Centrar diagrama', 'Fit diagram')" [title]="t('Centrar diagrama', 'Fit diagram')" (click)="fit()"><sf-icon name="scan" /></button>
+            <button class="icon-button small fullscreen-control" [attr.aria-label]="t('Pantalla completa', 'Fullscreen')" [title]="t('Pantalla completa', 'Fullscreen')" (click)="fullscreen()"><sf-icon name="maximize" /></button>
+          </div>
+          @if (p.model.tables.length) {
+            <button class="minimap" [attr.aria-label]="t('Centrar desde el minimapa', 'Center using the minimap')" [title]="t('Minimapa', 'Minimap')" (click)="minimapCenter($event)">
+              <svg aria-hidden="true" [attr.viewBox]="'0 0 ' + mapBounds().width + ' ' + mapBounds().height">
+                @for (link of relationEdges(); track link.id) {
+                  @if (link.value; as line) { <path [attr.d]="line.path" fill="none" [attr.stroke]="line.color" opacity=".32" stroke-width="4"/> }
+                }
+                @for (table of p.model.tables; track table.id) {
+                  <rect [attr.x]="point(table).x" [attr.y]="point(table).y" [attr.width]="width" [attr.height]="tableHeight(table)" rx="13" [style.fill]="'var(--' + table.color + ')'" [attr.opacity]="marked().includes(table.id) ? .7 : .34"/>
+                }
+                <rect class="minimap-frame" [attr.x]="-pan().x / scale()" [attr.y]="-pan().y / scale()" [attr.width]="viewportSize().x / scale()" [attr.height]="viewportSize().y / scale()" rx="13" />
+              </svg>
+            </button>
+          }
+        </div>
+
+        <section class="sql-tray" [attr.aria-label]="t('Resultados del modelo', 'Model results')">
+          @if (tray()) {
+            <div class="panel-divider tray-divider" role="separator" tabindex="0" aria-orientation="horizontal" [attr.aria-label]="t('Redimensionar resultados', 'Resize results')" aria-valuemin="125" [attr.aria-valuemax]="trayMaximum()" [attr.aria-valuenow]="trayHeight() ?? 220" (pointerdown)="startResize($event, 'tray')" (pointermove)="moveResize($event)" (pointerup)="stopResize($event)" (pointercancel)="stopResize($event)" (keydown)="keyboardResize($event, 'tray')"></div>
+          }
+          <div class="tray-bar">
+            <div class="tray-tabs" [attr.aria-label]="t('Vista de resultados', 'Result view')">
+              <button [class.current]="mode() === 'sql' && tray()" [attr.aria-pressed]="mode() === 'sql' && tray()" (click)="tab('sql')"><sf-icon name="code-xml" /><span>{{ t('SQL generado', 'Generated SQL') }}</span></button>
+              <button [class.current]="mode() === 'validation' && tray()" [attr.aria-pressed]="mode() === 'validation' && tray()" (click)="tab('validation')"><sf-icon name="shield-check" /><span>{{ t('Validación', 'Validation') }}</span>@if (findings().length) { <span class="tab-count">{{ findings().length }}</span> }</button>
+              <button [class.current]="mode() === 'log' && tray()" [attr.aria-pressed]="mode() === 'log' && tray()" (click)="tab('log')"><sf-icon name="history" /><span>{{ t('Actividad', 'Activity') }}</span></button>
+            </div>
+            <div class="spacer"></div>
+            @if (mode() === 'sql' && tray()) {
+              <button class="icon-button small tray-action" [disabled]="!autoSql()" [title]="sqlEdit() ? t('Volver al SQL generado', 'Return to generated SQL') : t('Editar SQL', 'Edit SQL')" [attr.aria-label]="sqlEdit() ? t('Volver al SQL generado', 'Return to generated SQL') : t('Editar SQL', 'Edit SQL')" (click)="sqlEdit() ? sqlEdit.set(false) : editSql()"><sf-icon [name]="sqlEdit() ? 'undo-2' : 'square-pen'" /></button>
+              <button class="icon-button small tray-action" [disabled]="!sqlText()" [title]="t('Descargar SQL', 'Download SQL')" [attr.aria-label]="t('Descargar SQL', 'Download SQL')" (click)="downloadSql()"><sf-icon name="download" /></button>
+              <button class="button copy-button" [attr.aria-label]="t('Copiar SQL', 'Copy SQL')" [disabled]="!sqlText()" (click)="copySql()"><sf-icon name="copy" /><span>{{ t('Copiar', 'Copy') }}</span></button>
+            }
+            <button class="icon-button small tray-toggle" [attr.aria-expanded]="tray()" [title]="tray() ? t('Plegar resultados', 'Collapse results') : t('Mostrar resultados', 'Show results')" [attr.aria-label]="tray() ? t('Plegar resultados', 'Collapse results') : t('Mostrar resultados', 'Show results')" (click)="tray.set(!tray())"><sf-icon [name]="tray() ? 'chevron-down' : 'chevron-up'" /></button>
+          </div>
+          @if (tray()) {
+            @switch (mode()) {
+              @case ('sql') {
+                @if (sqlEdit()) {
+                  <sf-monaco [value]="draft()" [theme]="prefs.theme()" [label]="t('Editor SQL', 'SQL editor')" [fallback]="t('Monaco no está disponible. Puedes editar el SQL en este campo.', 'Monaco is unavailable. You can edit SQL in this field.')" (changed)="draft.set($event)" />
+                } @else if (autoSql()) {
+                  <div class="sql-code" tabindex="0" [attr.aria-label]="t('Script SQL generado', 'Generated SQL script')">
+                    @for (line of sqlLines(); track $index) {
+                      <div class="code-line"><span class="line-number" aria-hidden="true">{{ $index + 1 }}</span><code>@for (token of line; track $index) {<span [class]="token.kind">{{ token.text }}</span>}</code></div>
+                    }
+                  </div>
+                } @else { <div class="tray-empty">{{ t('Añade una tabla para generar SQL.', 'Add a table to generate SQL.') }}</div> }
+              }
+              @case ('validation') {
+                <div class="tray-content">
+                  @if (findings().length) {
+                    @for (finding of findings(); track $index) {
+                      <button class="finding" [class.error-text]="finding.severity === 'error'" (click)="inspect(finding.table)"><sf-icon [name]="finding.severity === 'error' ? 'circle-x' : 'triangle-alert'" /><strong>{{ finding.object }}</strong><span>{{ explanation(finding) }}</span></button>
+                    }
+                  } @else {
+                    <div class="tray-empty validation-result"><sf-icon name="circle-check" /><strong>{{ t('Sin errores estructurales', 'No structural errors') }}</strong><span>{{ t('El modelo supera las reglas de validación de SchemaFlow.', 'The model passes SchemaFlow’s validation rules.') }}</span></div>
+                  }
+                </div>
+              }
+              @case ('log') {
+                <div class="tray-content">
+                  @for (entry of logs(); track entry.id) { <div class="log-entry"><time>{{ logTime(entry.time) }}</time><span>{{ t(entry.es, entry.en) }}</span></div> }
+                  @empty { <div class="tray-empty">{{ t('Los cambios de esta sesión aparecerán aquí.', 'Changes from this session will appear here.') }}</div> }
+                </div>
+              }
+            }
+          }
+        </section>
+      </main>
+
+      @if (right()) {
+        <div class="panel-divider right-divider" role="separator" tabindex="0" aria-orientation="vertical" [attr.aria-label]="t('Redimensionar propiedades', 'Resize properties')" aria-valuemin="160" aria-valuemax="420" [attr.aria-valuenow]="inspectorWidth() ?? 281" (pointerdown)="startResize($event, 'inspector')" (pointermove)="moveResize($event)" (pointerup)="stopResize($event)" (pointercancel)="stopResize($event)" (keydown)="keyboardResize($event, 'inspector')"></div>
+      }
+      <aside class="inspector side-panel" [class.mobile-open]="panel() === 'inspector'" [attr.aria-label]="t('Propiedades', 'Properties')">
+        <div class="panel-heading"><div><sf-icon name="sliders-horizontal" /><h2>{{ t('Propiedades', 'Properties') }}</h2></div><button class="icon-button small" [title]="t('Plegar propiedades', 'Collapse properties')" [attr.aria-label]="t('Plegar propiedades', 'Collapse properties')" (click)="togglePanel('inspector')"><sf-icon name="panel-right-close" /></button></div>
+        @if (selected(); as table) {
+          <div class="inspector-content">
+            <div class="object-heading">
+              <div class="object-icon" [style.--node]="'var(--' + table.color + ')'"><sf-icon name="table-2" /></div>
+              <div><h3>{{ table.name }}</h3><p>{{ t('Tabla', 'Table') }} · {{ table.schema }}</p></div>
+              <button class="icon-button small" [attr.aria-label]="t('Editar tabla', 'Edit table')" [title]="t('Editar tabla', 'Edit table')" (click)="editTable()"><sf-icon name="pencil" /></button>
+            </div>
+            <div class="inspector-fields">
+              <span>{{ t('Nombre de tabla', 'Table name') }}</span><button class="read-field mono" (click)="editTable()">{{ table.name }}</button>
+              <span>{{ t('Esquema', 'Schema') }}</span><button class="read-field mono" (click)="editTable()">{{ table.schema }}</button>
+            </div>
+            <section class="inspector-section columns-section">
+              <div class="section-heading"><h4>{{ t('Columnas', 'Columns') }}</h4><span>{{ table.columns.length }}</span></div>
+              <div class="column-list" cdkDropList [cdkDropListData]="table.columns" (cdkDropListDropped)="orderColumns($event)">
+                @for (column of table.columns; track column.id) {
+                  <div class="column-item" cdkDrag>
+                    <sf-icon class="column-handle" name="grip-vertical" cdkDragHandle />
+                    <button (click)="editColumn(column)" [attr.aria-label]="t('Editar columna', 'Edit column') + ' ' + column.name"><span>{{ column.name }}</span><small>{{ dataType(column) }}</small></button>
+                    <sf-icon class="column-indicator" [class.column-pk]="column.primary" [class.column-fk]="isForeign(table, column)" [name]="column.primary ? 'key-round' : isForeign(table, column) ? 'link-2' : 'chevron-right'" />
+                  </div>
+                }
+              </div>
+              <button class="button outline-violet add-column" [disabled]="table.columns.length >= 500" (click)="editColumn()"><sf-icon name="plus" />{{ t('Añadir columna', 'Add column') }}</button>
+            </section>
+            <section class="inspector-section documentation">
+              <div class="section-heading"><h4>{{ t('Documentación', 'Documentation') }}</h4><button class="icon-button small" [attr.aria-label]="t('Editar documentación', 'Edit documentation')" [title]="t('Editar documentación', 'Edit documentation')" (click)="editTable()"><sf-icon name="square-pen" /></button></div>
+              <p>{{ table.description || t('Añade una descripción a esta tabla.', 'Add a description to this table.') }}</p>
+            </section>
+            <div class="object-actions">
+              <button class="button" (click)="editConstraints()"><sf-icon name="list-checks" />{{ t('Restricciones', 'Constraints') }}</button>
+              <button class="icon-button small" [title]="t('Posición', 'Position')" [attr.aria-label]="t('Posición', 'Position')" (click)="editPosition()"><sf-icon name="move" /></button>
+              <button class="icon-button small" [title]="t('Duplicar selección', 'Duplicate selection')" [attr.aria-label]="t('Duplicar selección', 'Duplicate selection')" (click)="pasteTables(true)"><sf-icon name="copy" /></button>
+              <button class="icon-button small danger-icon" [title]="t('Eliminar selección', 'Delete selection')" [attr.aria-label]="t('Eliminar selección', 'Delete selection')" (click)="modal.set('delete')"><sf-icon name="trash-2" /></button>
+            </div>
+          </div>
+        } @else {
+          <div class="inspector-empty"><sf-icon name="mouse-pointer-2" /><strong>{{ t('Selecciona una tabla', 'Select a table') }}</strong><p>{{ t('Sus columnas y restricciones aparecerán aquí.', 'Its columns and constraints will appear here.') }}</p></div>
+        }
+        <button class="inspector-status" [class.attention]="findings().length" (click)="tab('validation'); ifMobileClose()"><sf-icon [name]="findings().length ? 'triangle-alert' : 'circle-check'" />{{ findings().length ? findings().length + t(' hallazgos de validación', ' validation findings') : t('Sin errores estructurales', 'No structural errors') }}</button>
+      </aside>
+    </div>
+
+    <footer class="statusbar">
+      <span class="local-status"><span class="status-dot"></span>{{ t('Espacio local', 'Local workspace') }}</span><span class="footer-separator"></span>
+      <span>{{ p.model.tables.length }} {{ t(p.model.tables.length === 1 ? 'tabla' : 'tablas', p.model.tables.length === 1 ? 'table' : 'tables') }}</span><span class="footer-bullet">·</span>
+      <span>{{ p.model.relationships.length }} {{ t(p.model.relationships.length === 1 ? 'relación' : 'relaciones', p.model.relationships.length === 1 ? 'relationship' : 'relationships') }}</span>
+      <div class="spacer"></div><span class="footer-engine">PostgreSQL {{ p.engineVersion }}</span><span class="footer-separator"></span>
+      <button class="icon-button small" [title]="t('Cambiar tema', 'Change theme')" [attr.aria-label]="t('Cambiar tema', 'Change theme')" (click)="prefs.theme.set(prefs.theme() === 'dark' ? 'light' : 'dark')"><sf-icon [name]="prefs.theme() === 'dark' ? 'sun' : 'moon'" /></button>
+      <button class="lang" (click)="prefs.language.set(prefs.language() === 'es' ? 'en' : 'es')" [attr.aria-label]="t('Cambiar idioma', 'Change language')">{{ prefs.language().toUpperCase() }}</button>
+    </footer>
+    @if (toast()) { <div class="toast" role="status"><sf-icon name="info" />{{ toast() }}</div> }
+  </div>
+  @if (form(); as request) {
+    <sf-model-form [request]="request" [project]="p" (closed)="form.set(null)" (saved)="apply($event)" />
+  }
+  @if (modal(); as action) {
+    <sf-dialog [title]="action === 'settings' ? t('Configuración del estudio', 'Studio settings') : action === 'export' ? t('Exportar proyecto', 'Export project') : t('Eliminar selección', 'Delete selection')" [closeLabel]="t('Cerrar', 'Close')" (closed)="modal.set(null)">
+      @if (action === 'settings') {
+        <div class="dialog-form settings-form">
+          <label>{{ t('Versión de PostgreSQL', 'PostgreSQL version') }}<select [value]="p.engineVersion" (change)="setEngine($any($event.target).value)"><option>18</option><option>17</option><option>16</option><option>15</option></select></label>
+          <div class="form-grid">
+            <label>{{ t('Tema', 'Theme') }}<select [value]="prefs.theme()" (change)="prefs.theme.set($any($event.target).value)"><option value="dark">{{ t('Oscuro', 'Dark') }}</option><option value="light">{{ t('Claro', 'Light') }}</option></select></label>
+            <label>{{ t('Idioma', 'Language') }}<select [value]="prefs.language()" (change)="prefs.language.set($any($event.target).value)"><option value="es">Español</option><option value="en">English</option></select></label>
+          </div>
+          <h3>{{ t('Lienzo', 'Canvas') }}</h3>
+          <div class="form-grid"><label class="check"><input type="checkbox" [checked]="grid()" (change)="grid.set($any($event.target).checked)">{{ t('Mostrar cuadrícula', 'Show grid') }}</label>
+            <label class="check"><input type="checkbox" [checked]="snap()" (change)="snap.set($any($event.target).checked)">{{ t('Ajustar a cuadrícula', 'Snap to grid') }}</label></div>
+          <button class="button form-add" [disabled]="!p.model.tables.length" (click)="layoutTables(); modal.set(null)"><sf-icon name="layout-grid" />{{ t('Organizar tablas automáticamente', 'Arrange tables automatically') }}</button>
+          <h3>{{ t('Generación de SQL', 'SQL generation') }}</h3>
+          <div class="form-grid">
+            <label class="check"><input type="checkbox" [checked]="options().includeRelationships" (change)="updateOption('includeRelationships', $any($event.target).checked)">{{ t('Claves foráneas', 'Foreign keys') }}</label>
+            <label class="check"><input type="checkbox" [checked]="options().includeComments" (change)="updateOption('includeComments', $any($event.target).checked)">{{ t('Comentarios', 'Comments') }}</label>
+            <label class="check"><input type="checkbox" [checked]="options().transaction" (change)="updateOption('transaction', $any($event.target).checked)">{{ t('Transacción', 'Transaction') }}</label>
+            <label class="check"><input type="checkbox" [checked]="options().ifNotExists" (change)="updateOption('ifNotExists', $any($event.target).checked)">IF NOT EXISTS</label>
+          </div>
+          <div class="dialog-actions"><button class="button primary" (click)="modal.set(null)">{{ t('Listo', 'Done') }}</button></div>
+        </div>
+      } @else if (action === 'export') {
+        <div class="export-list">
+          <button (click)="exportJson()"><sf-icon name="braces" /><span><strong>{{ t('Proyecto JSON', 'JSON project') }}</strong><small>{{ t('Modelo completo y posiciones del diagrama', 'Complete model and diagram positions') }}</small></span><sf-icon name="download" /></button>
+          <button (click)="exportDiagram()" [disabled]="!p.model.tables.length"><sf-icon name="image" /><span><strong>{{ t('Diagrama SVG', 'SVG diagram') }}</strong><small>{{ t('Imagen vectorial del esquema', 'Vector image of the schema') }}</small></span><sf-icon name="download" /></button>
+          <button (click)="downloadSql(); modal.set(null)" [disabled]="!sqlText()"><sf-icon name="code-xml" /><span><strong>{{ t('Script PostgreSQL', 'PostgreSQL script') }}</strong><small>{{ t('Sentencias DDL en un archivo .sql', 'DDL statements in a .sql file') }}</small></span><sf-icon name="download" /></button>
+        </div>
+      } @else {
+        <p class="dialog-copy">{{ t('Se eliminarán las tablas seleccionadas y sus relaciones.', 'The selected tables and their relationships will be deleted.') }}</p>
+        <p class="dialog-copy mono">{{ selectionNames() }}</p>
+        <div class="dialog-actions"><button class="button" (click)="modal.set(null)">{{ t('Cancelar', 'Cancel') }}</button><button class="button danger" (click)="deleteSelected()">{{ t('Eliminar selección', 'Delete selection') }}</button></div>
+      }
+    </sf-dialog>
+  }
+} @else {
+  <main class="app-loading">
+    <img src="brand.svg" width="50" height="50" alt="">
+    <h1>Schema<span class="brand-accent">Flow</span></h1>
+    @if (!db.ready()) { <p role="status">{{ t('Abriendo el espacio de trabajo…', 'Opening the workspace…') }}</p> }
+    @else {
+      <p>{{ db.failed() ? t('No se pudo abrir el almacenamiento local.', 'Local storage could not be opened.') : t('Este proyecto no está disponible.', 'This project is unavailable.') }}</p>
+      <a routerLink="/projects" class="button">{{ t('Ver proyectos', 'View projects') }}</a>
+    }
+  </main>
+}

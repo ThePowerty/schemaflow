@@ -1,0 +1,60 @@
+name: SchemaFlow
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: schemaflow_test # Fixture para el contenedor temporal de CI, sin puertos publicados.
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - name: Execute sample DDL on PostgreSQL
+        run: node --experimental-strip-types tests/postgres-fixture.ts | docker exec -i "${{ job.services.postgres.id }}" psql -U postgres -v ON_ERROR_STOP=1
+      - run: npm run build -- --base-href /schemaflow/
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:e2e
+      - name: Build for GitHub Pages
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        env:
+          REPOSITORY: ${{ github.event.repository.name }}
+          BASE_HREF: ${{ vars.SCHEMAFLOW_BASE_HREF }}
+        run: npm run build -- --base-href "${BASE_HREF:-/${REPOSITORY}/}"
+      - uses: actions/upload-pages-artifact@v3
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        with:
+          path: dist/schemaflow/browser
+  deploy:
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    needs: checks
+    runs-on: ubuntu-latest
+    concurrency:
+      group: schemaflow-pages
+      cancel-in-progress: false
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.publish.outputs.page_url }}
+    steps:
+      - uses: actions/deploy-pages@v4
+        id: publish
